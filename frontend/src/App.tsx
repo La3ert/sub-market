@@ -16,6 +16,8 @@ import { useEffect } from "react";
 import ForgotPasswordPage from "./pages/auth/ForgotPasswordPage.tsx";
 import UnauthorizedPage from "./pages/auth/UnauthorizedPage.tsx";
 import NotFoundPage from "./pages/auth/NotFoundPage.tsx";
+import ChangePasswordPage from "./pages/auth/ChangePasswordPage.tsx";
+import PasswordChangeGate from "./components/guards/PasswordChangeGate.tsx";
 
 function App() {
   const dispatch = useDispatch();
@@ -42,6 +44,7 @@ function App() {
             },
             token: token,
             role: user.role,
+            requiresPasswordChange: user.requiresPasswordChange,
           }),
         );
       } catch (error) {
@@ -62,58 +65,63 @@ function App() {
 
   return (
     <BrowserRouter>
-      <Routes>
-        <Route element={<PublicLayout />}>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/for-business" element={<ForBusinessPage />} />
-          <Route path="/for-users" element={<ForUsersPage />} />
-          <Route path="/pricing" element={<PricingPage />} />
-          <Route path="/explore" />
-          <Route path="/categories/:slug" />
-        </Route>
-
-        <Route element={<AuthLayout />}>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/register/business" element={<RegisterPage />} />
-          <Route path="/auth" element={<Navigate to="/login" replace />} />
-          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-          <Route path="/unauthorized" element={<UnauthorizedPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Route>
-
-        <Route element={<ProtectedRoute allowedRoles={["SUPER_ADMIN"]} />}>
-          <Route element={<DashboardLayout />}>
-            <Route path="/super-admin/dashboard" />
-            <Route path="/super-admin/merchants" />
-            <Route path="/super-admin/billing" />
-            <Route path="/super-admin/settings" />
+      <PasswordChangeGate>
+        <Routes>
+          <Route element={<PublicLayout />}>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/for-business" element={<ForBusinessPage />} />
+            <Route path="/for-users" element={<ForUsersPage />} />
+            <Route path="/pricing" element={<PricingPage />} />
+            <Route path="/explore" />
+            <Route path="/categories/:slug" />
           </Route>
-        </Route>
 
-        <Route element={<ProtectedRoute allowedRoles={["MERCHANT_ADMIN"]} />}>
-          <Route element={<DashboardLayout />}>
-            <Route path="/merchant/dashboard" />
-            <Route path="/merchant/analytics" />
-            <Route path="/merchant/settings" />
-            <Route path="/merchant/team" />
+          <Route element={<AuthLayout />}>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/register/business" element={<RegisterPage />} />
+            <Route path="/auth" element={<Navigate to="/login" replace />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route element={<ProtectedRoute />}>
+              <Route path="/change-password" element={<ChangePasswordPage />} />
+            </Route>
+            <Route path="/unauthorized" element={<UnauthorizedPage />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Route>
-        </Route>
 
-        <Route
-          element={
-            <ProtectedRoute
-              allowedRoles={["MERCHANT_MANAGER", "MERCHANT_ADMIN"]}
-            />
-          }
-        >
-          <Route element={<DashboardLayout />}>
-            <Route path="/merchant/plans" />
-            <Route path="/merchant/customers" />
-            <Route path="/merchant/invoices" />
+          <Route element={<ProtectedRoute allowedRoles={["SUPER_ADMIN"]} />}>
+            <Route element={<DashboardLayout />}>
+              <Route path="/super-admin/dashboard" />
+              <Route path="/super-admin/merchants" />
+              <Route path="/super-admin/billing" />
+              <Route path="/super-admin/settings" />
+            </Route>
           </Route>
-        </Route>
-      </Routes>
+
+          <Route element={<ProtectedRoute allowedRoles={["MERCHANT_ADMIN"]} />}>
+            <Route element={<DashboardLayout />}>
+              <Route path="/merchant/dashboard" />
+              <Route path="/merchant/analytics" />
+              <Route path="/merchant/settings" />
+              <Route path="/merchant/team" />
+            </Route>
+          </Route>
+
+          <Route
+            element={
+              <ProtectedRoute
+                allowedRoles={["MERCHANT_MANAGER", "MERCHANT_ADMIN"]}
+              />
+            }
+          >
+            <Route element={<DashboardLayout />}>
+              <Route path="/merchant/plans" />
+              <Route path="/merchant/customers" />
+              <Route path="/merchant/invoices" />
+            </Route>
+          </Route>
+        </Routes>
+      </PasswordChangeGate>
     </BrowserRouter>
   );
 }

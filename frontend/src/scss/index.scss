@@ -21,6 +21,7 @@
 @use "components/auth/loginFrom";
 @use "components/auth/registerForm";
 @use "components/auth/forgotPasswordForm";
+@use "components/auth/changePasswordForm";
 
 @use 'components/shared/dropdown';
 @use 'components/shared/logo';

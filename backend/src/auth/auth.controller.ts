@@ -4,6 +4,7 @@ import {
   RegisterBusinessDto,
   LoginDto,
   ForgotPasswordDto,
+  ChangePasswordDto,
 } from './dto/auth.dto.js';
 import { AuthService } from './auth.service.js';
 import { AuthGuard } from './auth.guard.js';
@@ -46,5 +47,11 @@ export class AuthController {
   @Get('admin/ping')
   async adminPing() {
     return { message: 'Super admin access granted' };
+  }
+
+  @UseGuards(AuthGuard)
+  @Post('change-password')
+  async changePassword(@Req() req: any, @Body() dto: ChangePasswordDto) {
+    return await this.authService.changePassword(req.user.sub, dto);
   }
 }

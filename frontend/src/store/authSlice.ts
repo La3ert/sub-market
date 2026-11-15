@@ -6,13 +6,14 @@ interface UserProfile {
   name: string;
 }
 
-interface AuthState {
+export interface AuthState {
   user: UserProfile | null;
   token: string | null;
   role:
     "SUPER_ADMIN" | "MERCHANT_ADMIN" | "MERCHANT_MANAGER" | "CUSTOMER" | null;
   isAuthenticated: boolean;
   isInitialized: boolean;
+  requiresPasswordChange?: boolean;
 }
 
 const storedToken =
@@ -24,6 +25,7 @@ const initialState: AuthState = {
   role: null,
   isAuthenticated: !!storedToken,
   isInitialized: false,
+  requiresPasswordChange: false,
 };
 
 const authSlice = createSlice({
@@ -37,12 +39,15 @@ const authSlice = createSlice({
         token: string;
         role: AuthState["role"];
         rememberMe?: boolean;
+        requiresPasswordChange?: boolean;
       }>,
     ) => {
       state.user = action.payload.user;
       state.token = action.payload.token;
       state.role = action.payload.role;
       state.isAuthenticated = true;
+      state.requiresPasswordChange =
+        action.payload.requiresPasswordChange || false;
 
       if (action.payload.rememberMe !== undefined) {
         if (action.payload.rememberMe) {
@@ -59,14 +64,20 @@ const authSlice = createSlice({
       state.token = null;
       state.role = null;
       state.isAuthenticated = false;
+      state.requiresPasswordChange = false;
       localStorage.removeItem("token");
       sessionStorage.removeItem("token");
     },
     setInitialized: (state) => {
       state.isInitialized = true;
     },
+    passwordChanged: (state) => {
+      state.requiresPasswordChange = false;
+    },
   },
 });
 
-export const { setCredentials, logout, setInitialized } = authSlice.actions;
+export const { setCredentials, logout, setInitialized, passwordChanged } =
+  authSlice.actions;
+
 export default authSlice.reducer;
