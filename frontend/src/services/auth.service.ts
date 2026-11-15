@@ -25,6 +25,11 @@ export interface forgotPasswordData {
   source: string;
 }
 
+export interface changePasswordData {
+  oldPassword: string;
+  newPassword: string;
+}
+
 export const AuthService = {
   registerPersonal: async (data: RegisterPersonalData) => {
     try {
@@ -109,6 +114,31 @@ export const AuthService = {
       const errorData = await response.json();
       throw new Error(
         errorData.message || "Something went wrong. Please try again later",
+      );
+    }
+
+    return response.json();
+  },
+
+  changePassword: async (data: changePasswordData) => {
+    const token =
+      localStorage.getItem("token") || sessionStorage.getItem("token");
+
+    if (!token) throw new Error("No token found");
+
+    const response = await fetch("http://localhost:3000/auth/change-password", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(data),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(
+        errorData.message || "Something went wrong. Please try again",
       );
     }
 

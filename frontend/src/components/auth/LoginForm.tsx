@@ -7,6 +7,7 @@ import { message } from "antd";
 
 import { useDispatch } from "react-redux";
 import { setCredentials } from "../../store/authSlice.ts";
+import { getRoleHome } from "../../utils/getRoleHome.ts";
 
 const EmailIcon = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -55,21 +56,17 @@ function LoginForm() {
           },
           token: result.token,
           role: result.user.role,
+          requiresPasswordChange: result.user.requiresPasswordChange,
           rememberMe,
         }),
       );
 
-      const userRole = result.user.role;
-
-      if (userRole === "SUPER_ADMIN") {
-        navigate("/super-admin/dashboard");
-      } else if (userRole === "MERCHANT_ADMIN") {
-        navigate("/merchant/dashboard");
-      } else if (userRole === "MERCHANT_MANAGER") {
-        navigate("/merchant/plans");
+      if (result.user.requiresPasswordChange) {
+        navigate("/change-password");
       } else {
-        navigate("/explore");
+        navigate(getRoleHome(result.user.role));
       }
+
     } catch (error) {
       if (error instanceof Error) {
         await messageApi.error(error.message);
@@ -93,6 +90,7 @@ function LoginForm() {
         onChange={(e) => setEmail(e.target.value)}
         required
       />
+
       <Input
         type="password"
         placeholder="Password"

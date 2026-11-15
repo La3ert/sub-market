@@ -2,10 +2,12 @@ import {
   Injectable,
   ConflictException,
   UnauthorizedException,
+  BadRequestException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service.js';
 import * as bcrypt from 'bcrypt';
 import {
+  ChangePasswordDto,
   ForgotPasswordDto,
   LoginDto,
   RegisterBusinessDto,
@@ -126,6 +128,46 @@ export class AuthService {
       status: 'success',
       message:
         'If an account with this email exists, a password reset link has been sent.',
+    };
+  }
+
+  async changePassword(userId: string, dto: ChangePasswordDto) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new UnauthorizedException('User not found');
+    }
+
+    if (dto.oldPassword === dto.newPassword) {
+      throw new ConflictException(
+        'New password cannot be the same as the old one',
+      );
+    }
+
+    const isPasswordValid = await bcrypt.compare(
+      dto.oldPassword,
+      user.password,
+    );
+
+    if (!isPasswordValid) {
+      throw new BadRequestException('Invalid current password');
+    }
+
+    const hashedNewPassword = await bcrypt.hash(dto.newPassword, 10);
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        password: hashedNewPassword,
+        requiresPasswordChange: false,
+      },
+    });
+
+    return {
+      status: 'success',
+      message: 'Password changed successfully',
     };
   }
 

@@ -96,3 +96,15 @@ export class ForgotPasswordDto {
   @IsString()
   source?: string;
 }
+
+export class ChangePasswordDto {
+  @MaxLength(72)
+  @IsString()
+  @MinLength(8, { message: 'Password must be at least 8 characters long' })
+  oldPassword: string;
+
+  @MaxLength(72)
+  @IsString()
+  @MinLength(8, { message: 'Password must be at least 8 characters long' })
+  newPassword: string;
+}
