@@ -22,6 +22,11 @@ enum CompanyStatus {
   SUSPENDED
 }
 
+enum PlanInterval {
+  MONTHLY
+  YEARLY
+}
+
 enum SubscriptionStatus {
   ACTIVE
   CANCELED
@@ -64,7 +69,7 @@ model Company {
 
   contactFirstName String
   contactLastName  String
-  contactEmail String @unique
+  contactEmail     String @unique
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -73,27 +78,29 @@ model Company {
 
   // categoryId String?
   // category   Category? @relation(fields: [categoryId], references: [id])
-  // plans         Plan[]
+  plans Plan[]
   // subscriptions Subscription[]
 }
 
-// model Plan {
-//   id        String  @id @default(uuid())
-//   companyId String
-//   company   Company @relation(fields: [companyId], references: [id])
-//
-//   name     String
-//   price    Float
-//   currency String   @default("USD")
-//   interval String   @default("MONTHLY")
-//   features String[]
-//
-//   createdAt DateTime @default(now())
-//   updatedAt DateTime @updatedAt
-//
-//   subscriptions Subscription[]
-// }
-//
+model Plan {
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  name     String
+  price    Decimal      @db.Decimal(10, 2)
+  currency String       @default("USD")
+  interval PlanInterval @default(MONTHLY)
+  features String[]     @default([])
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  archivedAt DateTime?
+  // subscriptions Subscription[]
+
+  @@index([companyId])
+}
+
 // model Subscription {
 //   id        String  @id @default(uuid())
 //   userId    String
