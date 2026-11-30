@@ -3,6 +3,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import * as bcrypt from 'bcrypt';
+import { randomUUID } from 'node:crypto';
 import { Role } from '@prisma/client';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma.service.js';
@@ -18,7 +19,7 @@ describe('Company Moderation & Forced Password Change (e2e)', () => {
   let companyApproveId: string;
   let companyRejectId: string;
   let merchantToken: string;
-  const tag = Date.now();
+  const tag = `${Date.now()}-${randomUUID().slice(0, 8)}`;
   const customerEmail = `customer-${tag}@test.com`;
   const companyApproveEmail = `approve-${tag}@test.com`;
   const companyRejectEmail = `reject-${tag}@test.com`;
@@ -238,16 +239,30 @@ describe('Company Moderation & Forced Password Change (e2e)', () => {
   });
 
   afterAll(async () => {
-    await prisma.user.deleteMany({
-      where: {
-        email: { in: [customerEmail, companyApproveEmail, companyRejectEmail] },
-      },
-    });
-    await prisma.company.deleteMany({
-      where: {
-        id: { in: [companyApproveId, companyRejectId] },
-      },
-    });
-    await app.close();
+    try {
+      if (prisma) {
+        await prisma.user.deleteMany({
+          where: {
+            email: {
+              in: [customerEmail, companyApproveEmail, companyRejectEmail],
+            },
+          },
+        });
+
+        const companyIds = [companyApproveId, companyRejectId].filter(
+          (id): id is string => Boolean(id),
+        );
+
+        if (companyIds.length > 0) {
+          await prisma.company.deleteMany({
+            where: { id: { in: companyIds } },
+          });
+        }
+      }
+    } finally {
+      if (app) {
+        await app.close();
+      }
+    }
   });
 });
