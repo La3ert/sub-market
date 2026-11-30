@@ -7,9 +7,9 @@ import {
   ChangePasswordDto,
 } from './dto/auth.dto.js';
 import { AuthService } from './auth.service.js';
-import { AuthGuard } from './auth.guard.js';
-import { RolesGuard } from './roles.guard.js';
-import { Roles } from './roles.decorator.js';
+import { AuthGuard } from './guards/auth.guard.js';
+import { RolesGuard } from './guards/roles.guard.js';
+import { Roles } from './decorators/roles.decorator.js';
 import { Role } from '@prisma/client';
 
 @Controller('auth')

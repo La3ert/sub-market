@@ -7,6 +7,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
 import { AdminModule } from './admin/admin.module.js';
 import { EventEmitterModule } from '@nestjs/event-emitter';
+import { MerchantModule } from './merchant/merchant.module.js';
 
 @Module({
   imports: [
@@ -22,6 +23,7 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
     }),
     AdminModule,
     EventEmitterModule.forRoot(),
+    MerchantModule,
   ],
   controllers: [AppController],
   providers: [
