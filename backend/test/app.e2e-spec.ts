@@ -1,28 +1,19 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
-import request from 'supertest';
-import { AppModule } from './../src/app.module.js';
+import {
+  closeE2eContext,
+  createE2eContext,
+  E2eContext,
+} from './helpers/e2e-app.helper.js';
 
 describe('AppController (e2e)', () => {
-  let app: INestApplication;
+  let ctx: E2eContext;
 
-  beforeEach(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
-
-    app = moduleFixture.createNestApplication();
-    await app.init();
+  beforeAll(async () => {
+    ctx = await createE2eContext();
   });
 
   it('/ (GET)', () => {
-    return request(app.getHttpServer())
-      .get('/')
-      .expect(200)
-      .expect('Hello World!');
+    return ctx.api.get('/').expect(200).expect('Hello World!');
   });
 
-  afterEach(async () => {
-    await app.close();
-  });
+  afterAll(() => closeE2eContext(ctx));
 });

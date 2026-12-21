@@ -1,18 +1,17 @@
-import { Test } from '@nestjs/testing';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
-import request from 'supertest';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import * as bcrypt from 'bcrypt';
-import { randomUUID } from 'node:crypto';
 import { CompanyStatus, PlanInterval, Prisma, Role } from '@prisma/client';
-import { AppModule } from '../src/app.module.js';
-import { PrismaService } from '../src/prisma.service.js';
+import {
+  closeE2eContext,
+  createE2eContext,
+  createTestTag,
+  E2eContext,
+  hashTestPassword,
+  loginAs,
+} from './helpers/e2e-app.helper.js';
 
 describe('Merchant Plans (e2e)', () => {
-  let app: INestApplication;
-  let api: ReturnType<typeof request>;
-  let prisma: PrismaService;
-  const tag = `${Date.now()}-${randomUUID().slice(0, 8)}`;
+  let ctx: E2eContext;
+  const tag = createTestTag();
   const password = 'MerchantPass123!';
 
   const adminAEmail = `admin-a-${tag}@test.com`;
@@ -25,7 +24,6 @@ describe('Merchant Plans (e2e)', () => {
   let companyBId: string;
   let adminAToken: string;
   let managerAToken: string;
-  let adminBToken: string;
   let activePlanAId: string;
   let archivedPlanAId: string;
   let planBId: string;
@@ -46,24 +44,9 @@ describe('Merchant Plans (e2e)', () => {
   };
 
   beforeAll(async () => {
-    const moduleFixture = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
+    ctx = await createE2eContext();
 
-    app = moduleFixture.createNestApplication();
-    app.useGlobalPipes(
-      new ValidationPipe({
-        whitelist: true,
-        forbidNonWhitelisted: true,
-        transform: true,
-      }),
-    );
-    await app.init();
-    api = request(app.getHttpServer());
-
-    prisma = app.get(PrismaService);
-
-    const companyA = await prisma.company.create({
+    const companyA = await ctx.prisma.company.create({
       data: {
         name: `Company A ${tag}`,
         contactFirstName: 'Alice',
@@ -74,7 +57,7 @@ describe('Merchant Plans (e2e)', () => {
     });
     companyAId = companyA.id;
 
-    const companyB = await prisma.company.create({
+    const companyB = await ctx.prisma.company.create({
       data: {
         name: `Company B ${tag}`,
         contactFirstName: 'Bob',
@@ -85,9 +68,9 @@ describe('Merchant Plans (e2e)', () => {
     });
     companyBId = companyB.id;
 
-    const passwordHash = await bcrypt.hash(password, 4);
+    const passwordHash = await hashTestPassword(password);
 
-    await prisma.user.createMany({
+    await ctx.prisma.user.createMany({
       data: [
         {
           email: adminAEmail,
@@ -127,28 +110,15 @@ describe('Merchant Plans (e2e)', () => {
       ],
     });
 
-    const login = (email: string) =>
-      request(app.getHttpServer())
-        .post('/auth/login')
-        .send({ email, password })
-        .expect(201);
-
-    const [resAdminA, resManagerA, resAdminB, resCustomer, resOrphan] =
+    [adminAToken, managerAToken, customerToken, orphanMerchantToken] =
       await Promise.all([
-        login(adminAEmail),
-        login(managerAEmail),
-        login(adminBEmail),
-        login(customerEmail),
-        login(orphanMerchantEmail),
+        loginAs(ctx.api, adminAEmail, password),
+        loginAs(ctx.api, managerAEmail, password),
+        loginAs(ctx.api, customerEmail, password),
+        loginAs(ctx.api, orphanMerchantEmail, password),
       ]);
 
-    adminAToken = resAdminA.body.token;
-    managerAToken = resManagerA.body.token;
-    adminBToken = resAdminB.body.token;
-    customerToken = resCustomer.body.token;
-    orphanMerchantToken = resOrphan.body.token;
-
-    const activePlanA = await prisma.plan.create({
+    const activePlanA = await ctx.prisma.plan.create({
       data: {
         companyId: companyAId,
         name: 'Active Plan A',
@@ -159,7 +129,7 @@ describe('Merchant Plans (e2e)', () => {
     });
     activePlanAId = activePlanA.id;
 
-    const archivedPlanA = await prisma.plan.create({
+    const archivedPlanA = await ctx.prisma.plan.create({
       data: {
         companyId: companyAId,
         name: 'Archived Plan A',
@@ -170,7 +140,7 @@ describe('Merchant Plans (e2e)', () => {
     });
     archivedPlanAId = archivedPlanA.id;
 
-    const planB = await prisma.plan.create({
+    const planB = await ctx.prisma.plan.create({
       data: {
         companyId: companyBId,
         name: 'Plan B',
@@ -181,55 +151,21 @@ describe('Merchant Plans (e2e)', () => {
     planBId = planB.id;
   });
 
-  afterAll(async () => {
-    try {
-      if (prisma) {
-        await prisma.user.deleteMany({
-          where: {
-            email: {
-              in: [
-                adminAEmail,
-                managerAEmail,
-                adminBEmail,
-                customerEmail,
-                orphanMerchantEmail,
-              ],
-            },
-          },
-        });
-
-        const companyIds = [companyAId, companyBId].filter((id): id is string =>
-          Boolean(id),
-        );
-
-        if (companyIds.length > 0) {
-          await prisma.company.deleteMany({
-            where: { id: { in: companyIds } },
-          });
-        }
-      }
-    } finally {
-      if (app) {
-        await app.close();
-      }
-    }
-  });
-
   // Authorizations and guards
 
   it('should return 401 when no token is provided', () => {
-    return api.get('/merchant/plans').expect(401);
+    return ctx.api.get('/merchant/plans').expect(401);
   });
 
   it('should return 403 for a user with CUSTOMER role', () => {
-    return api
+    return ctx.api
       .get('/merchant/plans')
       .set('Authorization', `Bearer ${customerToken}`)
       .expect(403);
   });
 
   it('should return 403 for a merchant without a company', () => {
-    return api
+    return ctx.api
       .get('/merchant/plans')
       .set('Authorization', `Bearer ${orphanMerchantToken}`)
       .expect(403);
@@ -238,13 +174,13 @@ describe('Merchant Plans (e2e)', () => {
   // Create plan
 
   it('should create a plan as company A admin, bind it to company A in DB, and return numeric price (201)', async () => {
-    const res = await api
+    const res = await ctx.api
       .post('/merchant/plans')
       .set('Authorization', `Bearer ${adminAToken}`)
       .send(newPlanDto)
       .expect(201);
 
-    const created = await prisma.plan.findUnique({
+    const created = await ctx.prisma.plan.findUnique({
       where: { id: res.body.plan.id },
     });
 
@@ -260,7 +196,7 @@ describe('Merchant Plans (e2e)', () => {
   });
 
   it('should return 403 when MERCHANT_MANAGER tries to create a plan', () => {
-    return api
+    return ctx.api
       .post('/merchant/plans')
       .set('Authorization', `Bearer ${managerAToken}`)
       .send(newPlanDto)
@@ -268,7 +204,7 @@ describe('Merchant Plans (e2e)', () => {
   });
 
   it('should return 400 on invalid name, price, interval, currency, or features', async () => {
-    const res1 = await api
+    await ctx.api
       .post('/merchant/plans')
       .set('Authorization', `Bearer ${adminAToken}`)
       .send({
@@ -277,7 +213,7 @@ describe('Merchant Plans (e2e)', () => {
       })
       .expect(400);
 
-    const res2 = await api
+    await ctx.api
       .post('/merchant/plans')
       .set('Authorization', `Bearer ${adminAToken}`)
       .send({
@@ -286,7 +222,7 @@ describe('Merchant Plans (e2e)', () => {
       })
       .expect(400);
 
-    const res3 = await api
+    await ctx.api
       .post('/merchant/plans')
       .set('Authorization', `Bearer ${adminAToken}`)
       .send({
@@ -295,7 +231,7 @@ describe('Merchant Plans (e2e)', () => {
       })
       .expect(400);
 
-    const res4 = await api
+    await ctx.api
       .post('/merchant/plans')
       .set('Authorization', `Bearer ${adminAToken}`)
       .send({
@@ -304,7 +240,7 @@ describe('Merchant Plans (e2e)', () => {
       })
       .expect(400);
 
-    const res5 = await api
+    await ctx.api
       .post('/merchant/plans')
       .set('Authorization', `Bearer ${adminAToken}`)
       .send({
@@ -315,7 +251,7 @@ describe('Merchant Plans (e2e)', () => {
   });
 
   it('return 400 when companyId is passed in request body', () => {
-    return api
+    return ctx.api
       .post('/merchant/plans')
       .set('Authorization', `Bearer ${adminAToken}`)
       .send({
@@ -328,7 +264,7 @@ describe('Merchant Plans (e2e)', () => {
   // Get plans list
 
   it('return only active company A plans for MERCHANT_MANAGER by default (200)', async () => {
-    const res = await api
+    const res = await ctx.api
       .get('/merchant/plans')
       .set('Authorization', `Bearer ${managerAToken}`)
       .expect(200);
@@ -341,7 +277,7 @@ describe('Merchant Plans (e2e)', () => {
   });
 
   it('should include archived plans when includeArchived=true query is passed', async () => {
-    const res = await api
+    const res = await ctx.api
       .get('/merchant/plans')
       .set('Authorization', `Bearer ${managerAToken}`)
       .query({ includeArchived: true })
@@ -356,21 +292,21 @@ describe('Merchant Plans (e2e)', () => {
   // Get plan by ID
 
   it('should return own company plan by id (200)', () => {
-    return api
+    return ctx.api
       .get(`/merchant/plans/${activePlanAId}`)
       .set('Authorization', `Bearer ${managerAToken}`)
       .expect(200);
   });
 
   it('should return 404 when requesting a plan from company B', () => {
-    return api
+    return ctx.api
       .get(`/merchant/plans/${planBId}`)
       .set('Authorization', `Bearer ${managerAToken}`)
       .expect(404);
   });
 
   it('should return 400 when plan id is not a valid UUID', () => {
-    return api
+    return ctx.api
       .get(`/merchant/plans/not-a-uuid`)
       .set('Authorization', `Bearer ${managerAToken}`)
       .expect(400);
@@ -379,7 +315,7 @@ describe('Merchant Plans (e2e)', () => {
   // Update Plan
 
   it('should update own plan as MERCHANT_ADMIN (200)', async () => {
-    const res = await api
+    const res = await ctx.api
       .patch(`/merchant/plans/${activePlanAId}`)
       .set('Authorization', `Bearer ${adminAToken}`)
       .send(updatePlanDto)
@@ -389,21 +325,21 @@ describe('Merchant Plans (e2e)', () => {
   });
 
   it('should return 403 when MERCHANT_MANAGER tries to update a plan', () => {
-    return api
+    return ctx.api
       .patch(`/merchant/plans/${activePlanAId}`)
       .set('Authorization', `Bearer ${managerAToken}`)
       .expect(403);
   });
 
   it('should return 404 when trying to update a plan from another company', () => {
-    return api
+    return ctx.api
       .patch(`/merchant/plans/${planBId}`)
       .set('Authorization', `Bearer ${adminAToken}`)
       .expect(404);
   });
 
   it('should return 409 when trying to update an archived plan', () => {
-    return api
+    return ctx.api
       .patch(`/merchant/plans/${archivedPlanAId}`)
       .set('Authorization', `Bearer ${adminAToken}`)
       .expect(409);
@@ -412,12 +348,12 @@ describe('Merchant Plans (e2e)', () => {
   // Archive plan
 
   it('should archive own plan as MERCHANT_ADMIN and set archivedAt in DB (200)', async () => {
-    await api
+    await ctx.api
       .patch(`/merchant/plans/${activePlanAId}/archive`)
       .set('Authorization', `Bearer ${adminAToken}`)
       .expect(200);
 
-    const archivedPlan = await prisma.plan.findFirst({
+    const archivedPlan = await ctx.prisma.plan.findFirst({
       where: {
         id: activePlanAId,
       },
@@ -432,23 +368,36 @@ describe('Merchant Plans (e2e)', () => {
   });
 
   it('should return 409 when trying to archive an already archived plan', () => {
-    return api
+    return ctx.api
       .patch(`/merchant/plans/${activePlanAId}/archive`)
       .set('Authorization', `Bearer ${adminAToken}`)
       .expect(409);
   });
 
   it('should return 404 when trying to archive a plan from another company', () => {
-    return api
+    return ctx.api
       .patch(`/merchant/plans/${planBId}/archive`)
       .set('Authorization', `Bearer ${adminAToken}`)
       .expect(404);
   });
 
   it('should return 400 when plan id is not a valid UUID on archive', () => {
-    return api
+    return ctx.api
       .patch(`/merchant/plans/not-a-uuid/archive`)
       .set('Authorization', `Bearer ${adminAToken}`)
       .expect(400);
+  });
+
+  afterAll(async () => {
+    await closeE2eContext(ctx, {
+      userEmails: [
+        adminAEmail,
+        managerAEmail,
+        adminBEmail,
+        customerEmail,
+        orphanMerchantEmail,
+      ],
+      companyIds: [companyAId, companyBId],
+    });
   });
 });

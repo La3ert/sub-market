@@ -1,46 +1,39 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
-import request from 'supertest';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import * as bcrypt from 'bcrypt';
-import { randomUUID } from 'node:crypto';
-import { Role } from '@prisma/client';
-import { AppModule } from '../src/app.module.js';
-import { PrismaService } from '../src/prisma.service.js';
+import { Role, CompanyStatus } from '@prisma/client';
 import { TemporaryPasswordService } from '../src/admin/companies/temporary-password.service.js';
-import { CompanyStatus } from '@prisma/client';
+import {
+  closeE2eContext,
+  createE2eContext,
+  createTestTag,
+  E2eContext,
+  hashTestPassword,
+  loginAs,
+} from './helpers/e2e-app.helper.js';
 
 describe('Company Moderation & Forced Password Change (e2e)', () => {
-  let app: INestApplication;
-  let prisma: PrismaService;
+  let ctx: E2eContext;
   const fixedTempPassword = 'TempPassword123!';
   let adminToken: string;
   let customerToken: string;
   let companyApproveId: string;
   let companyRejectId: string;
   let merchantToken: string;
-  const tag = `${Date.now()}-${randomUUID().slice(0, 8)}`;
+  const tag = createTestTag();
   const customerEmail = `customer-${tag}@test.com`;
   const companyApproveEmail = `approve-${tag}@test.com`;
   const companyRejectEmail = `reject-${tag}@test.com`;
 
   beforeAll(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    })
-      .overrideProvider(TemporaryPasswordService)
-      .useValue({ generate: () => fixedTempPassword })
-      .compile();
+    ctx = await createE2eContext({
+      configureBuilder: (b) =>
+        b
+          .overrideProvider(TemporaryPasswordService)
+          .useValue({ generate: () => fixedTempPassword }),
+    });
 
-    app = moduleFixture.createNestApplication();
-    app.useGlobalPipes(
-      new ValidationPipe({ whitelist: true, transform: true }),
-    );
-    await app.init();
-    prisma = app.get(PrismaService);
+    const hashedPassword = await hashTestPassword('CustomerPass123!');
 
-    const hashedPassword = await bcrypt.hash('CustomerPass123!', 4);
-    await prisma.user.create({
+    await ctx.prisma.user.create({
       data: {
         email: customerEmail,
         password: hashedPassword,
@@ -49,25 +42,19 @@ describe('Company Moderation & Forced Password Change (e2e)', () => {
       },
     });
 
-    const adminLoginRes = await request(app.getHttpServer())
-      .post('/auth/login')
-      .send({
-        email: process.env.ADMIN_EMAIL,
-        password: process.env.ADMIN_PASSWORD,
-      })
-      .expect(201);
-    adminToken = adminLoginRes.body.token;
+    if (process.env.ADMIN_PASSWORD && process.env.ADMIN_EMAIL) {
+      adminToken = await loginAs(
+        ctx.api,
+        process.env.ADMIN_EMAIL,
+        process.env.ADMIN_PASSWORD,
+      );
+    } else {
+      throw new Error(`Admin email or password not found!`);
+    }
 
-    const customerLoginRes = await request(app.getHttpServer())
-      .post('/auth/login')
-      .send({
-        email: customerEmail,
-        password: 'CustomerPass123!',
-      })
-      .expect(201);
-    customerToken = customerLoginRes.body.token;
+    customerToken = await loginAs(ctx.api, customerEmail, 'CustomerPass123!');
 
-    const companyToApprove = await prisma.company.create({
+    const companyToApprove = await ctx.prisma.company.create({
       data: {
         name: `Approve Corp ${tag}`,
         contactFirstName: 'Alice',
@@ -77,7 +64,7 @@ describe('Company Moderation & Forced Password Change (e2e)', () => {
     });
     companyApproveId = companyToApprove.id;
 
-    const companyToReject = await prisma.company.create({
+    const companyToReject = await ctx.prisma.company.create({
       data: {
         name: `Reject Corp ${tag}`,
         contactFirstName: 'Bob',
@@ -89,25 +76,25 @@ describe('Company Moderation & Forced Password Change (e2e)', () => {
   });
 
   it('should return 401 when accessing admin companies without a token', () => {
-    return request(app.getHttpServer()).get('/admin/companies').expect(401);
+    return ctx.api.get('/admin/companies').expect(401);
   });
 
   it('should return 403 when accessing admin companies as a customer', () => {
-    return request(app.getHttpServer())
+    return ctx.api
       .get('/admin/companies')
       .set('Authorization', `Bearer ${customerToken}`)
       .expect(403);
   });
 
   it('should allow super admin to fetch all companies', () => {
-    return request(app.getHttpServer())
+    return ctx.api
       .get('/admin/companies')
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
   });
 
   it('should filter companies by status=PENDING', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await ctx.api
       .get('/admin/companies?status=PENDING')
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
@@ -122,7 +109,7 @@ describe('Company Moderation & Forced Password Change (e2e)', () => {
   });
 
   it('should approve pending company and create merchant user without exposing passwords', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await ctx.api
       .patch(`/admin/companies/${companyApproveId}/approve`)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
@@ -132,35 +119,35 @@ describe('Company Moderation & Forced Password Change (e2e)', () => {
     expect(res.body.user).not.toHaveProperty('password');
     expect(res.body).not.toHaveProperty('temporaryPassword');
 
-    const updatedCompany = await prisma.company.findUnique({
+    const updatedCompany = await ctx.prisma.company.findUnique({
       where: { id: companyApproveId },
     });
     expect(updatedCompany?.status).toBe(CompanyStatus.APPROVED);
   });
 
   it('should return 409 when trying to approve an already approved company', () => {
-    return request(app.getHttpServer())
+    return ctx.api
       .patch(`/admin/companies/${companyApproveId}/approve`)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(409);
   });
 
   it('should return 404 when approving a non-existent company', () => {
-    return request(app.getHttpServer())
+    return ctx.api
       .patch('/admin/companies/00000000-0000-0000-0000-000000000000/approve')
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(404);
   });
 
   it('should return 400 when approving with an invalid UUID', () => {
-    return request(app.getHttpServer())
+    return ctx.api
       .patch('/admin/companies/not-a-uuid/approve')
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(400);
   });
 
   it('should login merchant with temporary password and require password change', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await ctx.api
       .post('/auth/login')
       .send({
         email: companyApproveEmail,
@@ -173,7 +160,7 @@ describe('Company Moderation & Forced Password Change (e2e)', () => {
   });
 
   it('should return 400 when changing password with an incorrect old password', () => {
-    return request(app.getHttpServer())
+    return ctx.api
       .post('/auth/change-password')
       .set('Authorization', `Bearer ${merchantToken}`)
       .send({
@@ -184,7 +171,7 @@ describe('Company Moderation & Forced Password Change (e2e)', () => {
   });
 
   it('should change merchant password and reset requiresPasswordChange flag', async () => {
-    await request(app.getHttpServer())
+    await ctx.api
       .post('/auth/change-password')
       .set('Authorization', `Bearer ${merchantToken}`)
       .send({
@@ -193,14 +180,14 @@ describe('Company Moderation & Forced Password Change (e2e)', () => {
       })
       .expect(201);
 
-    const merchant = await prisma.user.findUnique({
+    const merchant = await ctx.prisma.user.findUnique({
       where: { email: companyApproveEmail },
     });
     expect(merchant?.requiresPasswordChange).toBeFalsy();
   });
 
   it('should return 401 when logging in with the old temporary password', () => {
-    return request(app.getHttpServer())
+    return ctx.api
       .post('/auth/login')
       .send({
         email: companyApproveEmail,
@@ -210,7 +197,7 @@ describe('Company Moderation & Forced Password Change (e2e)', () => {
   });
 
   it('should login merchant with the new password and have requiresPasswordChange=false', async () => {
-    const res = await request(app.getHttpServer())
+    const res = await ctx.api
       .post('/auth/login')
       .send({
         email: companyApproveEmail,
@@ -222,47 +209,26 @@ describe('Company Moderation & Forced Password Change (e2e)', () => {
   });
 
   it('should reject pending company without creating a merchant user', async () => {
-    await request(app.getHttpServer())
+    await ctx.api
       .patch(`/admin/companies/${companyRejectId}/reject`)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
 
-    const rejectedCompany = await prisma.company.findUnique({
+    const rejectedCompany = await ctx.prisma.company.findUnique({
       where: { id: companyRejectId },
     });
     expect(rejectedCompany?.status).toBe(CompanyStatus.REJECTED);
 
-    const merchant = await prisma.user.findUnique({
+    const merchant = await ctx.prisma.user.findUnique({
       where: { email: companyRejectEmail },
     });
     expect(merchant).toBeNull();
   });
 
   afterAll(async () => {
-    try {
-      if (prisma) {
-        await prisma.user.deleteMany({
-          where: {
-            email: {
-              in: [customerEmail, companyApproveEmail, companyRejectEmail],
-            },
-          },
-        });
-
-        const companyIds = [companyApproveId, companyRejectId].filter(
-          (id): id is string => Boolean(id),
-        );
-
-        if (companyIds.length > 0) {
-          await prisma.company.deleteMany({
-            where: { id: { in: companyIds } },
-          });
-        }
-      }
-    } finally {
-      if (app) {
-        await app.close();
-      }
-    }
+    await closeE2eContext(ctx, {
+      userEmails: [customerEmail, companyApproveEmail, companyRejectEmail],
+      companyIds: [companyApproveId, companyRejectId],
+    });
   });
 });
