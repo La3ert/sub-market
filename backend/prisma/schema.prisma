@@ -51,6 +51,23 @@ model User {
   // subscriptions Subscription[]
 }
 
+model Customer {
+  id        String  @id @default(uuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  email     String
+  firstName String
+  lastName  String
+  phone     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([companyId, email])
+  @@index([companyId])
+}
+
 // model Category {
 //   id   String @id @default(uuid())
 //   name String
@@ -78,8 +95,9 @@ model Company {
 
   // categoryId String?
   // category   Category? @relation(fields: [categoryId], references: [id])
-  plans Plan[]
+  plans     Plan[]
   // subscriptions Subscription[]
+  customers Customer[]
 }
 
 model Plan {
