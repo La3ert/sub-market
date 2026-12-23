@@ -1,5 +1,4 @@
 import { defineConfig } from 'vitest/config';
-import tsconfigPaths from 'vite-tsconfig-paths';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -10,7 +9,9 @@ if (!databaseUrl?.includes('submarket_test_db')) {
 }
 
 export default defineConfig({
-  plugins: [tsconfigPaths()],
+  resolve: {
+    tsconfigPaths: true,
+  },
   test: {
     globals: true,
     // E2E suites share one database, so run files sequentially.
