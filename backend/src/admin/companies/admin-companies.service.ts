@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service.js';
-import { CompanyStatus, Role } from '@prisma/client';
+import { CompanyStatus, Prisma, Role } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { TemporaryPasswordService } from './temporary-password.service.js';
 import { CompanyApprovedEvent } from '../events/company-approved.event.js';
@@ -118,8 +118,11 @@ export class AdminCompaniesService {
           requiresPasswordChange: result.requiresPasswordChange,
         },
       };
-    } catch (error: any) {
-      if (error.code === 'P2002') {
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
         throw new ConflictException(
           'User with this email was created concurrently',
         );
