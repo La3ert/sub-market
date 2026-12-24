@@ -33,6 +33,13 @@ enum SubscriptionStatus {
   PAST_DUE
 }
 
+enum InvoiceStatus {
+  PENDING
+  PAID
+  FAILED
+  CANCELED
+}
+
 model User {
   id       String  @id @default(uuid())
   email    String  @unique
@@ -47,8 +54,6 @@ model User {
   updatedAt DateTime @updatedAt
 
   requiresPasswordChange Boolean @default(false)
-
-  // subscriptions Subscription[]
 }
 
 model Customer {
@@ -63,6 +68,9 @@ model Customer {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  subscriptions Subscription[]
+  invoices      Invoice[]
 
   @@unique([companyId, email])
   @@index([companyId])
@@ -95,9 +103,10 @@ model Company {
 
   // categoryId String?
   // category   Category? @relation(fields: [categoryId], references: [id])
-  plans     Plan[]
-  // subscriptions Subscription[]
-  customers Customer[]
+  plans         Plan[]
+  customers     Customer[]
+  subscriptions Subscription[]
+  invoices      Invoice[]
 }
 
 model Plan {
@@ -111,27 +120,62 @@ model Plan {
   interval PlanInterval @default(MONTHLY)
   features String[]     @default([])
 
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-  archivedAt DateTime?
-  // subscriptions Subscription[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  archivedAt    DateTime?
+  subscriptions Subscription[]
 
   @@index([companyId])
 }
 
-// model Subscription {
-//   id        String  @id @default(uuid())
-//   userId    String
-//   user      User    @relation(fields: [userId], references: [id])
-//   planId    String
-//   plan      Plan    @relation(fields: [planId], references: [id])
-//   companyId String
-//   company   Company @relation(fields: [companyId], references: [id])
-//
-//   status    SubscriptionStatus @default(ACTIVE)
-//   startDate DateTime           @default(now())
-//   endDate   DateTime?
-//
-//   createdAt DateTime @default(now())
-//   updatedAt DateTime @updatedAt
-// }
+model Subscription {
+  id         String   @id @default(uuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  companyId  String
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  planId     String
+  plan       Plan     @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  status             SubscriptionStatus @default(ACTIVE)
+  currentPeriodStart DateTime           @default(now())
+  currentPeriodEnd   DateTime
+  canceledAt         DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  invoices Invoice[]
+
+  @@index([companyId])
+  @@index([customerId])
+  @@index([planId])
+  @@index([status, currentPeriodEnd])
+}
+
+model Invoice {
+  id             String       @id @default(uuid())
+  subscriptionId String
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  companyId      String
+  company        Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  customerId     String
+  customer       Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  amount   Decimal       @db.Decimal(10, 2)
+  currency String        @default("USD")
+  status   InvoiceStatus @default(PENDING)
+
+  billingPeriodStart DateTime
+  billingPeriodEnd   DateTime
+  paidAt             DateTime?
+  canceledAt         DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([subscriptionId, billingPeriodStart])
+  @@index([companyId, status])
+  @@index([customerId])
+  @@index([status])
+}

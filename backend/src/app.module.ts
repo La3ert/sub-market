@@ -8,6 +8,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { AdminModule } from './admin/admin.module.js';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { MerchantModule } from './merchant/merchant.module.js';
+import { ScheduleModule } from '@nestjs/schedule';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { MerchantModule } from './merchant/merchant.module.js';
     AdminModule,
     EventEmitterModule.forRoot(),
     MerchantModule,
+    ScheduleModule.forRoot(),
   ],
   controllers: [AppController],
   providers: [
